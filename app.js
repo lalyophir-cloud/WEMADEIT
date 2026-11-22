@@ -2,7 +2,7 @@ import { AREAS, SCHEDULE, USERS } from './questions.js';
 
 // ---------- שמירה ----------
 const KEY = 'wemadeit-v1';
-const VERSION = '12.11 · בלוקים ביום';
+const VERSION = '22.11 · ניקוי';
 const fresh = () => ({ user: null, answers: {}, qDone: false, goals: [], tasks: [], weeks: {}, planWeeks: null, seq: 1, frozen: [], blocks: [] });
 let S = load();
 if (!S.blocks) S.blocks = []; // בלוקים ביום (למשל "פסיכולוגית"): לא משימות ולא נספרים באחוזים
@@ -44,8 +44,6 @@ function planWeeks() {
   for (let w = first; w <= last; w = addDays(w, 7)) out.push(w);
   return out;
 }
-// במוצ"ש מתכננים את השבוע הבא
-const targetWeek = () => (new Date().getDay() === 6 ? addDays(weekOf(today()), 7) : weekOf(today()));
 
 const area = (id) => AREAS.find((a) => a.id === id) || AREAS[AREAS.length - 1];
 const areaId = (name) => {
@@ -108,7 +106,7 @@ function planPrompt() {
 - לפזר את התחומים לאורך השבועות, לא הכל באותו שבוע.
 - להשאיר את השבוע האחרון של דצמבר רגוע יחסית, לסיכום ולהשלמות.
 - משימה שחוזרת כמה פעמים בשבוע (אימון, פוסט): לרשום אותה פעם אחת לכל שבוע, ולציין כמה פעמים.
-- **לא לקבוע ימים ושעות.** רק שבועות. את השיבוץ ליומן נעשה בכל מוצ"ש, בתכנון שבועי נפרד.
+- **לא לקבוע ימים ושעות.** רק שבועות. את הימים אקבע בעצמי בהמשך.
 
 ## מספרי השבועות (להשתמש בדיוק בהם)
 ${weeks.map((w, i) => `שבוע ${i + 1}: ${weekRange(w)}`).join('\n')}
@@ -138,43 +136,6 @@ ${fence}
 ${AREAS.map(answersText).join('\n\n')}
 
 ${answersText(SCHEDULE)}`);
-}
-
-function weekTasks(w) {
-  return S.tasks.filter((x) => x.status !== 'done' && x.week === w);
-}
-function lateBefore(w) {
-  return S.tasks.filter((x) => x.status !== 'done' && x.week < w && isLate(x));
-}
-
-function weeklyPrompt(w) {
-  const u = me();
-  const wk = S.weeks[w] || {};
-  const line = (x) => {
-    const g = goal(x.goalId);
-    return `- [${x.id}] ${x.title} · תחום: ${area(x.area).name}${g ? ` · מטרה: ${g.title}` : ''}${x.subs.length ? `\n  צעדים קטנים: ${x.subs.map((s) => s.title).join(', ')}` : ''}`;
-  };
-  const late = lateBefore(w);
-  const sched = (S.answers.schedule && S.answers.schedule.a) || [];
-  return t(`היי Claude, זה התכנון השבועי שלי מאפליקציית WEMADEIT. {פנה אליי בלשון נקבה|פנה אליי בלשון זכר}.
-
-השבוע: ${fmtDay(w)} עד ${fmtDay(addDays(w, 6))}.
-
-מה לעשות:
-1. אם יש לך גישה ליומן Google שלי, תסתכל עליו בשבוע הזה ותמצא זמנים פנויים. אם אין לך גישה, תשאל אותי מה הלו"ז שלי השבוע.
-2. תשבץ את המשימות שלמטה בימים ובשעות. בלי להעמיס, ולפי מה שכתבתי על עצמי.
-3. תראה לי את ההצעה ונתקן אם צריך.
-4. אחרי שאכתוב "{מאשרת|מאשר}": תוסיף כל משימה כאירוע ביומן שלי, עם הכותרת "WEMADEIT · שם המשימה".
-5. ובסוף תוציא בלוק קוד אחד בפורמט הזה (id בדיוק כמו בסוגריים המרובעים, time אפשר להשאיר ריק):
-${fence}json
-{ "type": "wemadeit-week", "week": "${w}", "items": [ { "id": "t12", "date": "${addDays(w, 2)}", "time": "09:00" } ] }
-${fence}
-
-המשימות לשבוע:
-${weekTasks(w).map(line).join('\n') || '(אין משימות מתוכננות לשבוע הזה)'}
-${late.length ? `\nמשימות שנדחו משבועות קודמים (כדאי לשבץ קודם, אולי בגרסה קטנה יותר):\n${late.map(line).join('\n')}\n` : ''}
-מה כתבתי על הלו"ז שלי:
-${SCHEDULE.q.map((q, i) => `- ${t(q)} ${(sched[i] && sched[i].trim()) || '(לא ענו)'}`).join('\n')}`);
 }
 
 function parseBlock(txt) {
@@ -210,19 +171,6 @@ function importPlan(p) {
   save();
 }
 
-function importWeek(p, w) {
-  let n = 0;
-  (p.items || []).forEach((it) => {
-    const x = task(String(it.id || '').replace(/[\[\]\s]/g, ''));
-    if (x && /^\d{4}-\d\d-\d\d$/.test(it.date)) {
-      x.date = it.date; x.time = it.time || null; x.week = weekOf(it.date); n++;
-    }
-  });
-  S.weeks[w] = { ...(S.weeks[w] || {}), planned: true };
-  save();
-  return n;
-}
-
 // ---------- העתקה ושליחה ----------
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (e) {
@@ -248,7 +196,6 @@ const DETAIL_VIEWS = ['task', 'add', 'paste'];
 function go(name, params = {}) {
   scrollMemo[viewKey(V)] = window.scrollY;
   const from = V.name;
-  if (name === 'weekly' && !params.w) params.w = targetWeek();
   V = { name, ...params }; ui = { toast: ui.toast }; render();
   const back = DETAIL_VIEWS.includes(from) && !DETAIL_VIEWS.includes(name);
   window.scrollTo(0, back ? scrollMemo[viewKey(V)] || 0 : 0);
@@ -274,7 +221,7 @@ function toast(msg) {
 
 function render() {
   if (!S.user) { app.innerHTML = viewWelcome(); return; }
-  const views = { home: viewHome, week: viewWeek, month: viewMonth, bank: viewBank, boost: viewBoost, chat: viewChat, me: viewMe, quest: viewQuest, plan: viewPlan, weekly: viewWeekly, task: viewTask, add: viewAdd, backup: viewBackup, paste: viewPaste, goal27: viewGoal27 };
+  const views = { home: viewHome, week: viewWeek, month: viewMonth, bank: viewBank, boost: viewBoost, chat: viewChat, me: viewMe, quest: viewQuest, plan: viewPlan, task: viewTask, add: viewAdd, backup: viewBackup, paste: viewPaste, goal27: viewGoal27 };
   const tabs = ['home', 'week', 'month', 'bank', 'me'];
   const v = views[V.name] ? V.name : 'home';
   app.innerHTML = `<main class="screen${tabs.includes(v) ? ' has-nav' : ''}">${views[v]()}</main>${tabs.includes(v) ? nav(v) : ''}${ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : ''}`;
@@ -354,11 +301,6 @@ function taskRow(x, opts = {}) {
 function nextStep() {
   if (!S.qDone) return { n: 1, title: 'למלא את השאלון', text: t('{עני|ענה} על כמה שאלות בכל תחום, כדי להבין איפה {את עומדת|אתה עומד} היום. אפשר לעצור באמצע ולהמשיך אחר כך, הכל נשמר.'), btn: t('{בואי|בוא} נתחיל'), v: 'quest' };
   if (!S.goals.length && !S.tasks.length) return { n: 2, title: 'לבנות תוכנית עם Claude', text: t('האפליקציה הכינה הודעה עם כל התשובות שלך. {תשלחי|תשלח} אותה ל-Claude, תבנו ביחד תוכנית עד סוף השנה, ו{תדביקי|תדביק} אותה בחזרה כאן. אני {אסביר לך|אסביר לך} כל צעד.'), btn: 'לשלב הבא', v: 'plan' };
-  const w = targetWeek();
-  if (!(S.weeks[w] && S.weeks[w].planned)) {
-    const sat = new Date().getDay() === 6;
-    return { n: 3, title: sat ? 'מוצ"ש: מתכננים את השבוע הבא' : 'תכנון שבועי', text: t('משבצים את המשימות של השבוע לימים.'), btn: t('{בואי|בוא} נתכנן'), v: 'weekly' };
-  }
   return null;
 }
 
@@ -446,7 +388,6 @@ function viewWeek() {
     ${list.length ? `<div class="list" data-day="${d}">${list.map((x) => itemRow(x, { drag: true })).join('')}</div>` : '<p class="muted small pad">-</p>'}</div>`;
   };
   const inWeek = S.tasks.filter((x) => x.date && x.date >= w && x.date <= addDays(w, 6));
-  const canPlan = w >= weekOf(today()) && !wk.planned;
   return `
   <div class="sec-head"><h1 class="serif">לוח זמנים</h1></div>
   ${calSwitch('week')}
@@ -455,7 +396,6 @@ function viewWeek() {
     <span><b>${weekRange(w)}</b>${w === weekOf(today()) ? '<small>השבוע</small>' : ''}</span>
     <button class="round" data-act="week" data-w="${addDays(w, 7)}" aria-label="שבוע הבא">${icon('next', 20)}</button>
   </div>
-  ${canPlan ? `<section class="card next"><span class="label">הצעד הבא</span><h2>לתכנן את השבוע</h2><p>${t('לשבץ את המשימות של השבוע לימים.')}</p><button class="pill dark" data-act="go" data-v="weekly" data-w="${w}">${t('{בואי|בוא} נתכנן')}</button></section>` : ''}
   ${late.length ? `<section class="late-sec"><div class="day-h"><b>לא הושלמו בזמן</b> <span>${lateGroups(late).length}</span></div><div class="list">${lateRows(lateGroups(late))}</div></section>` : ''}
   ${days.filter((d) => !past.includes(d)).map(dayBlock).join('')}
   ${uns.length ? `<div class="day"><div class="day-h"><b>עוד לא שובץ</b></div><div class="list">${uns.map((x) => taskRow(x)).join('')}</div></div>` : ''}`;
@@ -707,13 +647,13 @@ function viewGoal27() {
   const now = V.now || (g && !is2027(g));
   return `${topBack('חזרה', 'bank')}
   <h1 class="serif">${g ? `🎯 ${esc(g.title)}` : now ? '📁 פרויקט חדש' : '🗓️ מטרה ל-2027'}</h1>
-  <p class="lead">${now ? t('פרויקט הוא מטרה עם משימות. כל משימה {תשבצי|תשבץ} ליום משלה בתכנון השבועי, והפרויקט יראה כמה {התקדמת|התקדמת}.') : t('נשמר בצד לשנה הבאה: לא מופיע בלו"ז ולא נספר באחוזים. {כשתרצי|כשתרצה}, {מפשירים|מפשירים} והמשימות חוזרות.')}</p>
+  <p class="lead">${now ? t('פרויקט הוא מטרה עם משימות. לכל משימה {תתני|תתן} יום משלה, והפרויקט יראה כמה {התקדמת|התקדמת}.') : t('נשמר בצד לשנה הבאה: לא מופיע בלו"ז ולא נספר באחוזים. {כשתרצי|כשתרצה}, {מפשירים|מפשירים} והמשימות חוזרות.')}</p>
   ${g ? '' : `<div class="field"><label for="g27title">${now ? 'שם הפרויקט' : 'מה המטרה?'}</label><input id="g27title" type="text" data-autofocus></div>
   <div class="field"><label for="g27area">תחום</label><select id="g27area">${AREAS.map((a) => `<option value="${a.id}">${a.icon} ${a.name}</option>`).join('')}</select></div>
   <div class="field"><label for="g27why">למה זה חשוב לי? (לא חובה)</label><input id="g27why" type="text"></div>`}
   <div class="field"><label for="g27tasks">משימות (שורה לכל משימה)</label><textarea id="g27tasks" rows="6" placeholder="לבחור נושא&#10;לכתוב תוכן&#10;לצלם&#10;להשיק"></textarea></div>
   ${now ? `<div class="field"><label for="g27week">לאיזה שבוע?</label><select id="g27week">${planWeeks().map((w) => `<option value="${w}">${w === weekOf(today()) ? 'השבוע' : `שבוע ${weekNum(w)}`} · ${weekRange(w)}</option>`).join('')}</select>
-    <p class="muted small">אפשר לפזר אחר כך: בתכנון השבועי, או בתוך כל משימה.</p></div>` : ''}
+    <p class="muted small">אפשר לתת לכל משימה יום משלה אחר כך, בתוך המשימה.</p></div>` : ''}
   <button class="pill dark wide" data-act="saveGoal27"${g ? ` data-g="${g.id}"` : ''}${now ? ' data-now="1"' : ''}>שמירה</button>`;
 }
 
@@ -738,7 +678,6 @@ function viewMe() {
   <div class="stack">
     <button class="pill light wide" data-act="go" data-v="quest">${S.qDone ? 'לעבור שוב על השאלון' : 'להמשיך את השאלון'}</button>
     ${S.qDone ? '<button class="pill light wide" data-act="go" data-v="plan">לבנות את התוכנית מחדש עם Claude</button>' : ''}
-    <button class="pill light wide" data-act="go" data-v="weekly">תכנון שבועי</button>
     <button class="pill light wide" data-act="go" data-v="backup">גיבוי ושחזור</button>
   </div>
   <p class="muted small center">גרסה: ${VERSION}</p>
@@ -803,56 +742,6 @@ function viewPlan() {
       ${ui.err ? `<p class="warn">${esc(ui.err)}</p>` : ''}
       <button class="pill dark" data-act="planCheck">לבדוק את התוכנית</button>` },
   ])}`;
-}
-
-function viewWeekly() {
-  const cur = weekOf(today());
-  const w = V.w || targetWeek();
-  const wk = S.weeks[w] || {};
-  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(w, i));
-  const inWeek = (x) => (x.date ? weekOf(x.date) === w : x.week === w);
-  const list = S.tasks.filter((x) => x.status !== 'done' && (inWeek(x) || (x.week < w && isLate(x))))
-    .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })); // סדר קבוע, כדי שמשימה לא תקפוץ כשמשבצים אותה
-  const load = days.map((d) => S.tasks.filter((x) => x.date === d).length);
-  // משימה שסומנה לכמה ימים היא כמה עותקים עם אותו group. מציגים שורה אחת לכל group
-  const groups = [];
-  list.forEach((x) => { const g = groups.find((y) => (y[0].group || y[0].id) === (x.group || x.id)); if (g) g.push(x); else groups.push([x]); });
-  const row = (members) => {
-    const x = members[0];
-    const dates = S.tasks.filter((y) => (y.group || y.id) === (x.group || x.id) && y.date && weekOf(y.date) === w).map((y) => y.date);
-    const a = area(x.area), g = goal(x.goalId);
-    return `<div class="plan-row">
-      <div class="plan-top"><span class="dot" style="background:${a.color}"></span>
-        <button class="tbody" data-act="open" data-id="${x.id}"><span class="ttl">${esc(x.title)}</span>
-        <span class="meta">${!inWeek(x) ? '<em>נדחה</em> · ' : ''}${esc(g ? `${a.name}: ${g.title}` : a.name)}</span></button></div>
-      <div class="plan-days">${days.map((d, i) => `<button class="${dates.includes(d) ? 'on' : ''}" data-act="planDay" data-id="${x.id}" data-d="${d}" data-w="${w}" aria-label="יום ${DAYS[i]}">${DAY_LETTERS[i]}'</button>`).join('')}
-        <button class="later" data-act="planNext" data-id="${x.id}" data-w="${w}" aria-label="לשבוע הבא">←</button></div>
-    </div>`;
-  };
-  return `${topBack()}
-  <span class="label">תכנון שבועי</span>
-  <h1 class="serif">מתכננים את השבוע</h1>
-  <div class="seg">
-    <button class="${w === cur ? 'on' : ''}" data-act="go" data-v="weekly" data-w="${cur}">השבוע · ${short(cur)}</button>
-    <button class="${w === addDays(cur, 7) ? 'on' : ''}" data-act="go" data-v="weekly" data-w="${addDays(cur, 7)}">הבא · ${short(addDays(cur, 7))}</button>
-  </div>
-  ${handoff([
-    { title: `משבצים את המשימות (${groups.length})`, body: `<p>${t('לכל משימה {בוחרים|בוחרים} יום, או כמה ימים. לחיצה נוספת מבטלת. החץ ← מעביר לשבוע הבא.')}</p>
-      <div class="load">${days.map((d, i) => `<span class="${load[i] ? 'has' : ''}"><b>${DAY_LETTERS[i]}'</b>${load[i]}</span>`).join('')}</div>
-      ${groups.length ? `<div class="list">${groups.map(row).join('')}</div>` : `<p class="muted small">${t('אין משימות לשבוע הזה. אפשר להוסיף, או לבנות תוכנית עם Claude.')}</p>`}
-      <button class="pill light" data-act="planAdd" data-w="${w}">+ משימה חדשה לשבוע</button>` },
-    { title: 'סיימנו!', body: `<p>${t('אפשר לחזור ולשנות בכל רגע.')}</p><button class="pill dark wide" data-act="planDone" data-w="${w}">✓ השבוע מתוכנן</button>` },
-  ])}
-  <details class="card claude-way" ${openAttr('claude-week', false)}>
-    <summary><b>🤖 או: לתת ל-Claude לשבץ לפי היומן</b><span class="muted small">${t('Claude מסתכל ביומן Google, משבץ ומכניס את המשימות ליומן')}</span></summary>
-    ${handoff([
-      { title: t('{תעתיקי|תעתיק} את ההודעה'), body: `<p>${t('בהודעה יש את המשימות של השבוע ומה {שכתבת|שכתבת} על הלו"ז שלך.')}</p>${sendButtons('week')}` },
-      { title: t('{תפתחי|תפתח} את Claude ו{תדביקי|תדביק}'), body: `<p>${t('Claude יציע איפה לשבץ כל משימה ויכניס אותן ליומן אחרי ש{תאשרי|תאשר}.')}</p>${openClaude}` },
-      { title: t('{תעתיקי|תעתיק} את השיבוץ בחזרה'), body: `<textarea rows="4" data-in="paste" placeholder="${t('{הדביקי|הדבק} כאן את הקוד ש-Claude נתן')}">${esc(ui.paste || '')}</textarea>
-        ${ui.err ? `<p class="warn">${esc(ui.err)}</p>` : ''}
-        <button class="pill dark" data-act="weekOk" data-w="${w}">לשבץ באפליקציה</button>` },
-    ])}
-  </details>`;
 }
 
 function viewTask() {
@@ -932,7 +821,7 @@ function viewAdd() {
       <div class="field"><label for="ntime">שעה</label><input id="ntime" type="time" value="${f.time}" data-in="add" data-f="time"></div></div>` : ''}
     ${f.rep === 'days' ? `<div class="field"><label>באילו ימים?</label><div class="daypick seven">${DAYS.map((d, i) => `<button class="${f.days.includes(i) ? 'on' : ''}" data-act="addDay" data-d="${i}" aria-label="יום ${d}"><b>${DAY_LETTERS[i]}'</b></button>`).join('')}</div></div>` : ''}
     ${f.rep === 'weekly' ? `<div class="field"><label>כמה פעמים בשבוע?</label><div class="quick">${[1, 2, 3, 4, 5].map((n) => `<button class="${f.n === n ? 'on' : ''}" data-act="addN" data-n="${n}">${n}</button>`).join('')}</div>
-      <p class="muted small">את הימים עצמם בוחרים בתכנון השבועי של מוצ"ש.</p></div>` : ''}
+      <p class="muted small">את הימים עצמם בוחרים אחר כך, בתוך כל משימה.</p></div>` : ''}
     ${f.rep !== 'once' ? `<div class="two">
       <div class="field"><label for="nstart">מתחילים מ</label><input id="nstart" type="date" value="${f.start}" data-in="add" data-f="start"></div>
       <div class="field"><label for="nend">עד</label><input id="nend" type="date" value="${f.end}" data-in="add" data-f="end"></div></div>
@@ -1155,7 +1044,7 @@ function viewPaste() {
 function viewBackup() {
   return `${topBack('חזרה', 'me')}
   <h1 class="serif">גיבוי ושחזור</h1>
-  <p class="lead">${t('הכל נשמר בטלפון שלך. כדאי לגבות פעם בשבוע (נגיד בתכנון של מוצ"ש): {לחצי|לחץ} "שליחה" ו{שמרי|שמור} את הגיבוי בפתקים או במייל לעצמך.')}</p>
+  <p class="lead">${t('הכל נשמר בטלפון שלך. כדאי לגבות פעם בשבוע: {לחצי|לחץ} "שליחה" ו{שמרי|שמור} את הגיבוי בפתקים או במייל לעצמך.')}</p>
   ${sendButtons('backup')}
   <h2 class="serif sm">שחזור</h2>
   <p>${t('{הדביקי|הדבק} כאן גיבוי ששמרת:')}</p>
@@ -1169,7 +1058,7 @@ function viewBackup() {
 
 // ---------- פעולות ----------
 const CHEERS = ['יש! עוד צעד קדימה 🎉', 'כל הכבוד! 💛', 'וואו, זה זז! ✨', 'ככה בונים חלומות 🚀'];
-const promptFor = (kind) => (kind === 'plan' ? planPrompt() : kind === 'week' ? weeklyPrompt(V.w || targetWeek()) : kind === 'chat' ? chatPrompt() : JSON.stringify({ type: 'wemadeit-backup', data: S }));
+const promptFor = (kind) => (kind === 'plan' ? planPrompt() : kind === 'chat' ? chatPrompt() : JSON.stringify({ type: 'wemadeit-backup', data: S }));
 
 const ACT = {
   pickUser: (d) => { S.user = { ...USERS[d.u] }; save(); go('home'); },
@@ -1267,29 +1156,6 @@ const ACT = {
     if (title) { b.title = title; save(); keepScroll(); }
   },
   blockDel: (d) => { S.blocks = S.blocks.filter((x) => x.id !== d.id); save(); keepScroll(); },
-  planDay: (d) => {
-    const x = task(d.id);
-    const g = x.group || x.id;
-    const members = S.tasks.filter((y) => (y.group || y.id) === g && (y.date ? weekOf(y.date) === d.w : y.week === d.w));
-    const onDay = members.find((y) => y.date === d.d);
-    if (onDay) {
-      // מבטלים יום: אם יש עוד עותקים, מוחקים את זה (אלא אם כבר התחילו בו), אחרת רק מורידים את התאריך
-      if (members.length > 1 && onDay.status === 'todo' && !onDay.subs.length) S.tasks = S.tasks.filter((y) => y !== onDay);
-      else { onDay.date = null; onDay.time = null; onDay.week = d.w; }
-    } else {
-      const free = members.find((y) => !y.date);
-      if (free) { free.date = d.d; free.week = d.w; }
-      else {
-        x.group = g;
-        S.tasks.push({ ...x, id: uid('t'), date: d.d, week: d.w, time: null, status: 'todo', subs: [], group: g });
-      }
-    }
-    save(); V.w = d.w; keepScroll();
-  },
-
-  planNext: (d) => { const x = task(d.id); x.week = addDays(d.w, 7); x.date = null; x.time = null; save(); V.w = d.w; toast('עבר לשבוע הבא'); },
-  planAdd: (d) => go('add', { back: V.name, w: d.w, date: d.date }),
-  planDone: (d) => { S.weeks[d.w] = { ...(S.weeks[d.w] || {}), planned: true }; save(); go('week', { w: d.w }); toast('השבוע מתוכנן! שבוע מוצלח 💛'); },
   freeze: () => {
     const x = task(V.id);
     const list = x.series ? seriesFrom(x) : [x];
@@ -1334,15 +1200,7 @@ const ACT = {
     new Set(list.map((x) => x.goalId)).forEach((id) => { const g = goal(id); if (g) delete g.year; });
     S.frozen = S.frozen.filter((x) => !list.includes(x));
     list.forEach((x) => { x.date = null; x.time = null; if (x.week < weekOf(today())) x.week = weekOf(today()); delete x.frozen; S.tasks.push(x); });
-    save(); keepScroll(); toast(`☀️ ${list.length} משימות חזרו (בלי יום, אפשר לשבץ בתכנון השבועי)`);
-  },
-  weekOk: (d) => {
-    try {
-      const p = parseBlock(ui.paste);
-      if (!p.items) throw new Error('x');
-      const n = importWeek(p, d.w);
-      go('week', { w: d.w }); toast(`שובצו ${n} משימות. שבוע מוצלח! 💛`);
-    } catch (e) { ui.err = t('לא הצלחתי לקרוא את זה. {תוודאי|תוודא} שהעתקת את כל הקוד ש-Claude נתן.'); render(); }
+    save(); keepScroll(); toast(`☀️ ${list.length} משימות חזרו (בלי יום, אפשר לתת להן יום בתוך כל משימה)`);
   },
   status: (d) => { const x = task(V.id); x.status = d.s; save(); if (d.s === 'done') toast(CHEERS[0]); else render(); },
   subAdd: () => {
@@ -1412,7 +1270,7 @@ const ACT = {
       week: o.week, date: o.date, time: o.date ? f.time || null : null, status: 'todo', subs: [], manual: true,
       series, rep: series ? repText(f) : undefined,
     }));
-    save(); if (V.back === 'weekly') go(V.back, { w: V.w }); else go('home');
+    save(); go('home');
     toast(series ? `נוספו ${list.length} משימות, ${repText(f)} 🔁` : 'נוסף!');
   },
 
