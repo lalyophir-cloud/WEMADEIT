@@ -2,7 +2,7 @@ import { AREAS, SCHEDULE, USERS } from './questions.js';
 
 // ---------- שמירה ----------
 const KEY = 'wemadeit-v1';
-const VERSION = '22.11 · ניקוי';
+const VERSION = '26.12 · בלי גלגל אחוזים';
 const fresh = () => ({ user: null, answers: {}, qDone: false, goals: [], tasks: [], weeks: {}, planWeeks: null, seq: 1, frozen: [], blocks: [] });
 let S = load();
 if (!S.blocks) S.blocks = []; // בלוקים ביום (למשל "פסיכולוגית"): לא משימות ולא נספרים באחוזים
@@ -256,19 +256,6 @@ const calSwitch = (v) => `<div class="seg"><button class="${v === 'week' ? 'on' 
 
 const topBack = (label = 'חזרה', to = 'home', w) => `<div class="top"><button class="round dashed" data-act="go" data-v="${to}"${w ? ` data-w="${w}"` : ''} aria-label="${label}">${icon('back', 20)}</button></div>`;
 
-function ring(size = 260) {
-  const cx = size / 2, r = size / 2 - 20, n = AREAS.length, span = 360 / n, gap = 14;
-  const pt = (deg) => { const a = ((deg - 90) * Math.PI) / 180; return `${(cx + r * Math.cos(a)).toFixed(1)} ${(cx + r * Math.sin(a)).toFixed(1)}`; };
-  const arc = (s, e) => `M ${pt(s)} A ${r} ${r} 0 0 1 ${pt(e)}`;
-  const segs = AREAS.map((a, i) => {
-    const list = S.tasks.filter((x) => x.area === a.id);
-    const p = list.length ? pct(list) / 100 : 0;
-    const s = i * span + gap / 2, e = (i + 1) * span - gap / 2;
-    return `<path d="${arc(s, e)}" stroke="${a.color}" stroke-opacity=".35" stroke-width="22" stroke-linecap="round" fill="none"/>${p > 0 ? `<path d="${arc(s, s + Math.max(1, (e - s) * p))}" stroke="${a.color}" stroke-width="22" stroke-linecap="round" fill="none"/>` : ''}`;
-  }).join('');
-  return `<div class="ring" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="התקדמות לפי תחומים">${segs}</svg><div class="ring-in"><b>${pct(S.tasks)}%</b><span>בדרך לסוף השנה</span></div></div>`;
-}
-
 function itemRow(x, opts = {}) {
   if (!x.block) return taskRow(x, opts);
   return `<div class="trow block-row"><button class="drag" data-drag="${x.id}" aria-label="גרירה לשינוי הסדר">⋮⋮</button>
@@ -336,7 +323,6 @@ function viewHome() {
     </div>
   </header>
   ${!isStandalone() ? `<div class="card hint"><b>טיפ חשוב:</b> ${t('{תוסיפי|תוסיף}')} את האפליקציה למסך הבית, ו${t('{תפתחי|תפתח}')} אותה רק משם, כדי שהכל יישמר. בספארי: כפתור השיתוף ${icon('share', 16)} ואז "הוספה למסך הבית".</div>` : ''}
-  ${ring()}
   ${S.tasks.length ? `<button class="pill light wide" data-act="go" data-v="chat">💬 לדבר עם Claude על המשימות</button>` : ''}
   ${step ? `<section class="card next">
     <span class="label">הצעד הבא · שלב ${step.n}</span>
@@ -922,13 +908,19 @@ function chatPrompt() {
     const soon = all.filter((x) => (x.date || x.week) <= addDays(td, 7));
     return `- סדרה [${id}] ${all[0].title} · ${area(all[0].area).name} · ${all[0].rep || 'חוזרת'} · עוד ${all.length} פעמים, הבאה ${all[0].date || `בשבוע ${all[0].week}`}${soon.length ? `\n  בשבוע הקרוב: ${soon.map((x) => `[${x.id}] ${x.date || `שבוע ${x.week}`}`).join(', ')}` : ''}`;
   });
+  const SORT_SPEC = 'מפרט: דף "מסדרת את השבוע" (triage שבועי ל-WEMADEIT)\n\nמקור\n- Artifact פרטי: https://claude.ai/artifact/75Tv8TGZ3KC5oYmsoY56sf\n- slug: 31366505-ca34-42ac-8eda-f883696226fe\n- לקרוא עם read_artifact ולהשתמש בקוד שלו כתבנית, לא לבנות מאפס.\n\nמטרה\nליד כל משימה בכל יום: נשאר / להזיז (בחירת יום, ראשון עד ראשון) / למחוק. הפלט: JSON להדבקה ב-WEMADEIT. הדף לא מחובר לאפליקציה.\n\nתהליך\n1. קלט: רשימת המשימות שללי מדביקה מ-WEMADEIT, כולל ה-id.\n2. שליפת אירועי השבוע מ-Google Calendar (list_events, יומן ראשי, orderBy startTime).\n3. מיזוג לפי יום וכתיבת הנתונים ישירות בקוד.\n4. בדיקת הלוגיקה ב-Node עם DOM מדומה: תקינות ה-JSON, all_repeats, ספירה לפי יום. לא נבדק חזותית בדפדפן.\n5. העלאה עם publish_files כ-Artifact פרטי.\n\nטכני\n- קובץ index.html יחיד, vanilla JS, בלי framework ובלי build. lang=he, dir=rtl.\n- תלות חיצונית יחידה: Google Fonts.\n\nמבנה הנתונים\n- D: מערך של 8 ימים, [תאריך ISO, שם יום, תאריך קצר]\n- EV: מערך מקביל ל-D, אירועי היומן של כל יום כטקסט\n- T: משימות, [id, day, title, kind, repeats]\n  day: אינדקס ב-D, או -1 בלי יום\n  kind: 0 חד פעמית, 1 חוזרת, 2 קבועה יומית (מוצגת בנפרד ולא נספרת בעומס)\n  repeats: 1 אם שייכת לסדרה. ל-kind 1 זה אוטומטי\n- SUG: ההצעה של Claude, באותו מבנה כמו S\n- S: הבחירות, לפי id. {a:\'m\', to:אינדקס יום} הזזה, {a:\'d\', all:true} מחיקה. אין רשומה = נשאר\n\nלוגיקה\n- at(t): היום בפועל אחרי הבחירות, null אם נמחקה\n- actions(): ממירה את S לפעולות move / delete. "נשאר" לא מייצר פעולה, והזזה בלי יום לא נכנסת לקוד\n- draw(): רינדור מלא אחרי כל שינוי, כולל שחזור focus\n- event delegation על הרשימה, עם data-t, data-a, data-to, data-all\n- שמירה ב-localStorage, מפתח week-2026-12-27, ו-window.claude.hot לשמירת מצב בעדכון גרסה\n\nממשק\n- כותרת עם מונה לכל יום. מעל 3 משימות היום נצבע בוורוד. לחיצה גוללת ליום\n- כל יום: אירועי יומן, "עוברות לכאן", משימות, ואז הקבועות\n- משימה שהוזזה נשארת במקומה ברשימה, ומופיעה ביום היעד תחת "עוברות לכאן"\n- במחיקת משימה חוזרת: תיבת סימון "למחוק גם את כל החזרות הבאות"\n- "למלא לפי ההצעה של Claude" לא דורס בחירות קיימות\n- "להתחיל מחדש" דורש לחיצה שנייה, כי confirm חסום ב-Artifact\n- פס תחתון קבוע: סיכום וכפתור העתקה. אם ההעתקה נחסמת, הקוד מסומן להעתקה ידנית\n\nעיצוב\n- שזיף #4a1440, ורוד #ff7fb5, רקע #fdeaf0, מצב כהה #210d1c\n- כותרות Rubik 800, טקסט Assistant\n- כפתורים בגובה 44px לפחות, מותאם לנייד\n- טקסט בלשון נקבה, בלי em dash או en dash ובלי אימוג\'י\n\nפורמט הפלט\n{ "type": "wemadeit-changes", "actions": [\n  {"do":"move","id":"t1","date":"YYYY-MM-DD"},\n  {"do":"delete","id":"t2","all_repeats":true}\n] }\n\nלשבוע חדש\n- להחליף D, EV, T, SUG ואת KEY (חובה, אחרת ייטענו בחירות ישנות)\n- לא להמציא id. לוודא שכל תאריך תואם ליום בשבוע\n\nמגבלות ושיפור מתבקש\n- אין בדף הוספת משימה, עריכת שם או צעדים. בשבוע הראשון ללי הוסיפה משימות בצ\'אט והן צורפו לקוד ידנית\n- שיפור לגרסה הבאה: כפתור "להוסיף משימה" בכל יום, שמייצר פעולת add עם title, area ו-date או dates\n- הבחירות נשמרות רק בדפדפן שבו נעשו';
   return t(`היי Claude 💛 אני ${u.name}. {פנה אליי בלשון נקבה|פנה אליי בלשון זכר}, בעברית קצרה וחמה.
-אני {משתמשת|משתמש} באפליקציית משימות אישית בשם WEMADEIT. למטה כל המשימות הפתוחות שלי. אני רוצה לדבר איתך ולסדר אותן: להזיז, להוסיף, למחוק, לפרק לצעדים, לסמן מה עשיתי. אתה יכול גם להציע רעיונות, למשל אם יום מסוים עמוס מדי.
+אני {משתמשת|משתמש} באפליקציית משימות אישית בשם WEMADEIT. למטה כל המשימות הפתוחות שלי. אני רוצה לסדר אותן: להזיז, להוסיף, למחוק, לפרק לצעדים, לסמן מה עשיתי. אל תציע רעיונות או עצות. תעשה רק מה שאבקש.
 
 היום: ${fmtDay(td)} (${td}).
 התחומים: ${AREAS.map((a) => a.name).join(', ')}
 ${S.goals.some((g) => !is2027(g)) ? `המטרות שלי: ${S.goals.filter((g) => !is2027(g)).map((g) => `${g.title} (${area(g.area).name})`).join(' · ')}\n` : ''}
-איך עובדים:
+מה לעשות עכשיו, מיד, לפני כל דבר אחר:
+1. הכן לי רשימה של מה יש בכל יום בשבוע הקרוב, מהיום (${td}) ועד ${addDays(td, 7)}. לכל יום: קודם האירועים מ-Google Calendar (list_events, היומן הראשי), ואז המשימות שלי מהרשימה למטה. בסוף, המשימות שעוד אין להן יום. קצר, כרשימה, בלי הערות ובלי עצות. אם אין לך גישה ליומן, תגיד לי ואכתוב לך מה יש.
+2. אחרי שהראית לי את הרשימה, שאל אותי רק דבר אחד: "רוצה שאבנה לך את דף הסידור?"
+3. אם אענה כן, בנה אותו לפי המפרט "דף מסדרת את השבוע" למטה. אל תתחיל לבנות לפני שאמרתי כן. אם אענה לא, נדבר חופשי, כמו שמתואר כאן:
+
+אם נדבר חופשי:
 1. נדבר חופשי. אל תוציא קוד באמצע השיחה.
 2. כשאכתוב "סיימנו" (או "תן קוד"), תסכם במשפט מה משתנה, ותוציא בלוק קוד אחד עם JSON תקין, בפורמט הזה בדיוק:
 
@@ -954,11 +946,13 @@ ${fence}
 - להוסיף משימה למטרה קיימת: "goal" עם שם המטרה.
 - רק השינויים שסיכמנו, בלי שום טקסט בתוך הבלוק.
 
+@@SPEC@@
+
 המשימות הפתוחות שלי:
 ${single.map(line).join('\n') || '(אין)'}
 ${series.length ? `\nמשימות חוזרות:\n${series.join('\n')}` : ''}
 
-${S.answers.schedule && S.answers.schedule.a && S.answers.schedule.a[0] ? `כמה משימות ביום מתאים לי: ${S.answers.schedule.a[0]}\n\n` : ''}במה {את|אתה} רוצה שנתחיל? (אני אגיד לך)`);
+תתחיל עכשיו בשלב 1.`).replace('@@SPEC@@', SORT_SPEC);
 }
 
 // מפרש רשימת שינויים ל"תוכנית" שאפשר להציג ואז להחיל
