@@ -274,3 +274,11 @@ textarea:focus, input:focus, select:focus { outline: none; border-color: var(--i
 .block-row .ttl { font-weight: 600; color: var(--muted); }
 .add-block { align-self: flex-start; margin-top: 4px; }
 .day-h .add-block { margin: 0 auto 0 0; font-size: 13px; }
+
+/* משימות חוזרות שנגמרות */
+.card.ending { background: #FFF6D6; gap: 12px; }
+.end-row { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(0,0,0,.08); }
+.end-txt { display: flex; flex-direction: column; gap: 2px; }
+.end-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.end-btns button { min-height: 40px; border: 0; border-radius: 999px; background: rgba(255,255,255,.8); padding: 0 16px; font-size: 14px; font-weight: 500; }
+.end-btns button.add { background: var(--ink); color: var(--bg); }

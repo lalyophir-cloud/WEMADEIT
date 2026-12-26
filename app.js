@@ -2,9 +2,10 @@ import { AREAS, SCHEDULE, USERS } from './questions.js';
 
 // ---------- שמירה ----------
 const KEY = 'wemadeit-v1';
-const VERSION = '26.12 · בלי תאריך סיום';
-const fresh = () => ({ user: null, answers: {}, qDone: false, goals: [], tasks: [], weeks: {}, planWeeks: null, seq: 1, frozen: [], blocks: [] });
+const VERSION = '27.12 · משימות חוזרות ממשיכות';
+const fresh = () => ({ user: null, answers: {}, qDone: false, goals: [], tasks: [], weeks: {}, planWeeks: null, seq: 1, frozen: [], blocks: [], seriesEnd: {} });
 let S = load();
+if (!S.seriesEnd) S.seriesEnd = {}; // משימות חוזרות שבחרתי שייגמרו, כדי שלא יוצע להאריך שוב
 if (!S.blocks) S.blocks = []; // בלוקים ביום (למשל "פסיכולוגית"): לא משימות ולא נספרים באחוזים
 if (!S.frozen) S.frozen = []; // משימות שהוקפאו ל-2027. שמורות בצד, כדי שלא יופיעו בשום מקום אחר
 function load() {
@@ -320,6 +321,11 @@ function viewHome() {
       <button class="avatar" data-act="go" data-v="me" aria-label="הדף שלי">${esc(u.name[0])}</button>
     </div>
   </header>
+  ${endingSeries().length ? `<section class="card ending"><b>🔁 משימות חוזרות שנגמרות</b>
+    ${endingSeries().map((e) => `<div class="end-row"><div class="end-txt"><span class="ttl">${esc(cleanBase(e.tpl))}</span><span class="meta">${esc(e.tpl.rep)} · ${e.last < today() ? 'נגמרה' : 'נגמרת'} ב-${short(e.last)}</span></div>
+      <div class="end-btns"><button class="add" data-act="seriesExtend" data-id="${e.id}">להמשיך ${REPEAT_DAYS} יום</button><button data-act="seriesEndOk" data-id="${e.id}">שתיגמר</button></div></div>`).join('')}
+    ${endingSeries().length > 1 ? `<button class="pill dark wide" data-act="seriesExtendAll">להמשיך את כולן ${REPEAT_DAYS} יום</button>` : ''}
+  </section>` : ''}
   ${!isStandalone() ? `<div class="card hint"><b>טיפ חשוב:</b> ${t('{תוסיפי|תוסיף}')} את האפליקציה למסך הבית, ו${t('{תפתחי|תפתח}')} אותה רק משם, כדי שהכל יישמר. בספארי: כפתור השיתוף ${icon('share', 16)} ואז "הוספה למסך הבית".</div>` : ''}
   ${S.tasks.length ? `<button class="pill light wide" data-act="go" data-v="chat">💬 לדבר עם Claude על המשימות</button>` : ''}
   ${step ? `<section class="card next">
@@ -752,7 +758,7 @@ function viewTask() {
     <h1 class="serif task-title">${esc(x.title)}</h1>
     ${g ? `<span class="small">מטרה: ${esc(g.title)}</span>` : ''}
     <span class="when">📅 ${esc(whenText(x))}</span>
-    ${x.rep ? `<span class="small">🔁 חוזרת: ${esc(x.rep)}</span>` : ''}
+    ${x.rep ? `<span class="small">🔁 חוזרת: ${esc(x.rep)} · ${endsText(x)}</span>` : ''}
     <div class="btn-row"><button class="pill white" data-act="edit">✏️ עריכה</button></div>
   </div>
   ${late ? `<div class="card late-card"><b>המשימה הזו נדחתה, וזה בסדר.</b><p>${t('אפשר להזיז אותה למטה, או לפרק אותה: מה הצעד הכי קטן שאפשר לעשות כבר היום?')}</p></div>` : ''}
@@ -772,14 +778,93 @@ function viewTask() {
     <div class="subs">${x.subs.map((s) => `<div class="sub"><button class="check sm s-${s.done ? 'done' : 'todo'}" data-act="subToggle" data-sid="${s.id}" aria-label="סימון">${s.done ? icon('check', 13) : ''}</button><span class="${s.done ? 'strike' : ''}">${esc(s.title)}</span><button class="x" data-act="subDel" data-sid="${s.id}" aria-label="מחיקה">×</button></div>`).join('')}</div>
     <div class="add-sub"><input id="subin" type="text" placeholder="צעד קטן חדש" ${V.split ? 'data-autofocus' : ''}><button class="pill pink" data-act="subAdd">+ הוספה</button></div>
   </div>
+  ${x.series && parseRep(x.rep) ? `<button class="pill light wide" data-act="seriesExtend" data-id="${x.series}">🔁 להמשיך את החזרה ${REPEAT_DAYS} יום</button>` : ''}
   <button class="pill light wide" data-act="freeze">❄️ להקפיא ל-2027</button>
   `;
+}
+
+// ---------- משימות חוזרות שנגמרות: להמשיך אותן ----------
+const lastKey = (x) => x.date || addDays(x.week, 6);
+const cleanBase = (x) => (x.base || x.title).replace(/\s*\(\d+\/\d+\)$/, '');
+
+// מפענח את הכיתוב של החזרה ("כל יום", "כל 3 ימים", "כל יום שני ורביעי", "2 פעמים בשבוע", "פעם בחודש")
+function parseRep(rep) {
+  const r = String(rep || '').trim();
+  if (r === 'כל יום') return { kind: 'every', g: 1 };
+  if (r === 'כל שבוע') return { kind: 'every', g: 7 };
+  if (r === 'פעם בחודש') return { kind: 'monthly' };
+  let m = r.match(/^כל (\d+) ימים$/);
+  if (m) return { kind: 'every', g: Number(m[1]) };
+  m = r.match(/^(\d+) (?:פעם|פעמים) בשבוע$/);
+  if (m) return { kind: 'weekly', n: Number(m[1]) };
+  m = r.match(/^כל יום (.+)$/);
+  if (m) {
+    const days = DAYS.map((d, i) => (m[1].includes(d) ? i : -1)).filter((i) => i >= 0);
+    if (days.length) return { kind: 'days', days };
+  }
+  return null;
+}
+
+// סדרות שהחזרה האחרונה שלהן קרובה (או הרגע עברה), ושעוד לא אמרתי שיגמרו
+function endingSeries() {
+  const td = today();
+  const ids = [...new Set(S.tasks.filter((x) => x.series).map((x) => x.series))];
+  return ids.filter((id) => !S.seriesEnd[id]).map((id) => {
+    const list = S.tasks.filter((x) => x.series === id).sort((a, b) => lastKey(a).localeCompare(lastKey(b)));
+    const tpl = list[list.length - 1];
+    return { id, last: lastKey(tpl), tpl, n: list.length };
+  }).filter((x) => x.last <= addDays(td, 7) && x.last >= addDays(td, -14) && parseRep(x.tpl.rep));
+}
+
+// ממשיכה סדרה ב-REPEAT_DAYS ימים נוספים, באותו דפוס. מחזירה כמה משימות נוספו
+function extendSeries(id, days = REPEAT_DAYS) {
+  const list = S.tasks.filter((x) => x.series === id).sort((a, b) => lastKey(a).localeCompare(lastKey(b)));
+  if (!list.length) return 0;
+  const tpl = list[list.length - 1], rec = parseRep(tpl.rep);
+  if (!rec) return 0;
+  const base = cleanBase(tpl);
+  const out = [];
+  const make = (o) => out.push({
+    id: uid('t'), goalId: tpl.goalId || null, area: tpl.area, title: base + (o.suffix || ''), base, suffix: o.suffix || '',
+    week: o.week, date: o.date, time: o.date ? tpl.time || null : null, status: 'todo',
+    subs: (tpl.subs || []).map((y) => ({ id: uid('s'), title: y.title, done: false })), manual: tpl.manual, series: id, rep: tpl.rep,
+  });
+  const lastDate = list.map((x) => x.date).filter(Boolean).sort().pop();
+  const lastWeek = weekOf(lastKey(tpl));
+  if (rec.kind === 'weekly') {
+    for (let w = addDays(lastWeek, 7); w <= addDays(lastWeek, days); w = addDays(w, 7)) {
+      for (let i = 1; i <= rec.n; i++) make({ date: null, week: w, suffix: rec.n > 1 ? ` (${i}/${rec.n})` : '' });
+    }
+  } else if (lastDate) {
+    const end = addDays(lastDate, days);
+    if (rec.kind === 'every') {
+      for (let d = addDays(lastDate, rec.g); d <= end && out.length < 400; d = addDays(d, rec.g)) make({ date: d, week: weekOf(d) });
+    } else if (rec.kind === 'days') {
+      for (let d = addDays(lastDate, 1); d <= end && out.length < 400; d = addDays(d, 1)) if (rec.days.includes(pd(d).getDay())) make({ date: d, week: weekOf(d) });
+    } else if (rec.kind === 'monthly') {
+      const dom = pd(lastDate).getDate();
+      for (let k = 1; out.length < 400; k++) {
+        const m = pd(lastDate); m.setDate(1); m.setMonth(m.getMonth() + k);
+        m.setDate(Math.min(dom, new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()));
+        const d = ds(m);
+        if (d > end) break;
+        make({ date: d, week: weekOf(d) });
+      }
+    }
+  }
+  S.tasks.push(...out);
+  return out.length;
 }
 
 // המשימה הזו וכל החזרות שאחריה שעוד לא בוצעו
 function seriesFrom(x) {
   const key = (y) => y.date || y.week;
   return S.tasks.filter((y) => y === x || (x.series && y.series === x.series && y.status !== 'done' && key(y) >= key(x)));
+}
+
+function endsText(x) {
+  const last = S.tasks.filter((y) => y.series === x.series).map(lastKey).sort().pop();
+  return last < today() ? `נגמרה ב-${short(last)}` : `נגמרת ב-${short(last)}`;
 }
 
 function whenText(x) {
@@ -1161,6 +1246,17 @@ const ACT = {
     if (!confirm(`להקפיא ל-2027 ${list.length} משימות${d.g ? ' של המטרה' : ' של כל התחום'}? הן יישמרו, ואפשר להפשיר בכל רגע.`)) return;
     freezeTasks(list); keepScroll(); toast(`❄️ ${list.length} משימות הוקפאו ל-2027`);
   },
+  seriesExtend: (d) => {
+    const n = extendSeries(d.id); delete S.seriesEnd[d.id]; save();
+    toast(n ? `החזרה נמשכה: עוד ${n} משימות 🔁` : 'לא הצלחתי להמשיך את החזרה הזו');
+    keepScroll();
+  },
+  seriesExtendAll: () => {
+    let n = 0; const ids = endingSeries().map((e) => e.id);
+    ids.forEach((id) => { n += extendSeries(id); delete S.seriesEnd[id]; });
+    save(); toast(`${ids.length} משימות חוזרות נמשכו: עוד ${n} משימות 🔁`); keepScroll();
+  },
+  seriesEndOk: (d) => { S.seriesEnd[d.id] = true; save(); toast('בסדר, היא תיגמר'); keepScroll(); },
   newProject: () => go('goal27', { now: true }),
   saveGoal27: (d) => {
     let g = goal(d.g);
