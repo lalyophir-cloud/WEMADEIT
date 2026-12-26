@@ -2,16 +2,37 @@ import { AREAS, SCHEDULE, USERS } from './questions.js';
 
 // ---------- שמירה ----------
 const KEY = 'wemadeit-v1';
-const VERSION = '27.12 · משימות חוזרות ממשיכות';
-const fresh = () => ({ user: null, answers: {}, qDone: false, goals: [], tasks: [], weeks: {}, planWeeks: null, seq: 1, frozen: [], blocks: [], seriesEnd: {} });
+const VERSION = '27.12 · הגינה';
+const fresh = () => ({ user: null, answers: {}, qDone: false, goals: [], tasks: [], weeks: {}, planWeeks: null, seq: 1, frozen: [], blocks: [], seriesEnd: {}, garden: { led: {}, seen: {}, init: false } });
 let S = load();
+if (!S.garden) S.garden = { led: {}, seen: {}, init: false }; // הגינה: כל משימה שבוצעה מוסיפה עלה, ולא יורדת גם אם המשימה נמחקה
 if (!S.seriesEnd) S.seriesEnd = {}; // משימות חוזרות שבחרתי שייגמרו, כדי שלא יוצע להאריך שוב
 if (!S.blocks) S.blocks = []; // בלוקים ביום (למשל "פסיכולוגית"): לא משימות ולא נספרים באחוזים
 if (!S.frozen) S.frozen = []; // משימות שהוקפאו ל-2027. שמורות בצד, כדי שלא יופיעו בשום מקום אחר
 function load() {
   try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) { return fresh(); }
 }
+// פנקס ההצלחות של הגינה. כל משימה שסומנה כבוצעה נרשמת, ונשארת גם אם נמחקה אחר כך.
+// רק ביטול סימון של משימה שעוד קיימת מוריד אותה (סימון בטעות)
+function syncGarden() {
+  const g = S.garden, all = [...S.tasks, ...S.frozen], byId = {};
+  all.forEach((x) => { byId[x.id] = x; });
+  all.forEach((x) => {
+    if (x.status === 'done') g.led[x.id] = { a: x.area, d: g.led[x.id] ? g.led[x.id].d : (g.init ? today() : (x.date || today())) };
+  });
+  Object.keys(g.led).forEach((id) => {
+    const x = byId[id];
+    if (x && x.status !== 'done') delete g.led[id];
+  });
+  if (!g.init) { g.seen = gardenCounts(); g.init = true; } // בפעם הראשונה לא חוגגים הכל בבת אחת
+}
+function gardenCounts() {
+  const c = {};
+  Object.values(S.garden.led).forEach((e) => { c[e.a] = (c[e.a] || 0) + 1; });
+  return c;
+}
 function save() {
+  try { syncGarden(); } catch (e) { /* הגינה לא תשבור שמירה */ }
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* אין מקום או גלישה פרטית */ }
 }
 const uid = (p) => p + S.seq++;
@@ -255,6 +276,48 @@ const calSwitch = (v) => `<div class="seg"><button class="${v === 'week' ? 'on' 
 
 const topBack = (label = 'חזרה', to = 'home', w) => `<div class="top"><button class="round dashed" data-act="go" data-v="${to}"${w ? ` data-w="${w}"` : ''} aria-label="${label}">${icon('back', 20)}</button></div>`;
 
+// צמח SVG: גובה, עלים ופרחים לפי כמות המשימות שבוצעו בתחום. גדל בלבד.
+function plantSvg(n, color) {
+  const stemTop = 98 - Math.min(66, 12 + n * 3.6);
+  const leaves = Math.min(n, 10), flowers = Math.min(Math.floor(n / 5), 5);
+  const parts = [];
+  parts.push(`<path d="M30 118 L36 98 H64 L70 118 Z" fill="#D9C3A0"/><ellipse cx="50" cy="98" rx="14" ry="3.5" fill="#8A6B4A"/>`);
+  if (n === 0) {
+    parts.push(`<circle cx="50" cy="96" r="2.6" fill="#5E4630"/>`);
+    return `<svg viewBox="0 0 100 124" aria-hidden="true">${parts.join('')}</svg>`;
+  }
+  parts.push(`<path d="M50 98 C48 ${(98 + stemTop) / 2} 52 ${(98 + stemTop) / 2} 50 ${stemTop}" stroke="#7FA05A" stroke-width="4" stroke-linecap="round" fill="none"/>`);
+  for (let i = 0; i < leaves; i++) {
+    const t = (i + 1) / (leaves + 1), y = 98 - (98 - stemTop) * t, side = i % 2 ? 1 : -1, sz = 7 + Math.min(5, n / 4);
+    parts.push(`<ellipse cx="${50 + side * (sz + 1)}" cy="${y}" rx="${sz}" ry="${sz / 2.3}" transform="rotate(${side * -28} ${50 + side * 2} ${y})" fill="#9DBB74"/>`);
+  }
+  const offs = [[0, 0], [-17, 15], [17, 13], [-10, -13], [12, -15]];
+  for (let f = 0; f < flowers; f++) {
+    const cx = 50 + offs[f][0], cy = stemTop + offs[f][1] - (f ? 0 : 3);
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      parts.push(`<circle cx="${(cx + Math.cos(a) * 7.5).toFixed(1)}" cy="${(cy + Math.sin(a) * 7.5).toFixed(1)}" r="5.4" fill="${color}"/>`);
+    }
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="4.6" fill="#F6DE7A"/>`);
+  }
+  if (!flowers && n >= 3) parts.push(`<circle cx="50" cy="${stemTop - 3}" r="4" fill="${color}" opacity=".55"/>`); // ניצן
+  return `<svg viewBox="0 0 100 124" aria-hidden="true">${parts.join('')}</svg>`;
+}
+
+function gardenHtml() {
+  try { syncGarden(); } catch (e) { /* ממשיכים בלי */ }
+  const c = gardenCounts(), total = Object.values(c).reduce((a, b) => a + b, 0), seen = { ...(S.garden.seen || {}) };
+  // מסמנים שהצמחים הוצגו, כדי שהאנימציה תקפוץ פעם אחת בלבד
+  if (JSON.stringify(S.garden.seen) !== JSON.stringify(c)) { S.garden.seen = c; save(); }
+  const cells = AREAS.map((a) => {
+    const n = c[a.id] || 0, grew = n > (seen[a.id] || 0);
+    return `<button class="plant${grew ? ' grew' : ''}" data-act="gardenArea" data-a="${a.id}" aria-label="${esc(a.name)}: ${n}">
+      ${plantSvg(n, a.color)}<span class="pname">${esc(a.id === 'money' ? 'כסף ותפעול' : a.name)}</span><span class="pcount">${n}</span></button>`;
+  }).join('');
+  return `<section class="card garden"><div class="garden-h"><b>🌱 הגינה שלי</b><span class="muted small">${total ? `${total} משימות הפכו לעלים` : 'כל משימה שתסמני תצמיח כאן משהו'}</span></div>
+    <div class="garden-grid">${cells}</div></section>`;
+}
+
 function itemRow(x, opts = {}) {
   if (!x.block) return taskRow(x, opts);
   return `<div class="trow block-row"><button class="drag" data-drag="${x.id}" aria-label="גרירה לשינוי הסדר">⋮⋮</button>
@@ -321,6 +384,7 @@ function viewHome() {
       <button class="avatar" data-act="go" data-v="me" aria-label="הדף שלי">${esc(u.name[0])}</button>
     </div>
   </header>
+  ${gardenHtml()}
   ${endingSeries().length ? `<section class="card ending"><b>🔁 משימות חוזרות שנגמרות</b>
     ${endingSeries().map((e) => `<div class="end-row"><div class="end-txt"><span class="ttl">${esc(cleanBase(e.tpl))}</span><span class="meta">${esc(e.tpl.rep)} · ${e.last < today() ? 'נגמרה' : 'נגמרת'} ב-${short(e.last)}</span></div>
       <div class="end-btns"><button class="add" data-act="seriesExtend" data-id="${e.id}">להמשיך ${REPEAT_DAYS} יום</button><button data-act="seriesEndOk" data-id="${e.id}">שתיגמר</button></div></div>`).join('')}
@@ -1152,9 +1216,11 @@ const ACT = {
     x.status = x.status === 'done' ? 'todo' : 'done';
     save();
     if (x.status === 'done') {
-      const g = goal(x.goalId);
+      const g = goal(x.goalId), n = gardenCounts()[x.area] || 0, ar = area(x.area).name;
       const goalDone = g && S.tasks.filter((y) => y.goalId === g.id).every((y) => y.status === 'done');
-      toast(goalDone ? `סגרת מטרה שלמה: ${g.title} 🏆` : CHEERS[Math.floor(Math.random() * CHEERS.length)]);
+      toast(goalDone ? `סגרת מטרה שלמה: ${g.title} 🏆`
+        : n && n % 5 === 0 ? `🌷 פרח חדש פרח בגינה של ${ar}!`
+        : `🌱 עוד עלה בגינה של ${ar}`);
     } else render();
   },
   score: (d) => { const a = (S.answers[d.a] = S.answers[d.a] || {}); a.score = Number(d.n); save(); keepScroll(); },
@@ -1246,6 +1312,7 @@ const ACT = {
     if (!confirm(`להקפיא ל-2027 ${list.length} משימות${d.g ? ' של המטרה' : ' של כל התחום'}? הן יישמרו, ואפשר להפשיר בכל רגע.`)) return;
     freezeTasks(list); keepScroll(); toast(`❄️ ${list.length} משימות הוקפאו ל-2027`);
   },
+  gardenArea: (d) => { bankView.a = d.a; bankView.q = ''; go('bank'); },
   seriesExtend: (d) => {
     const n = extendSeries(d.id); delete S.seriesEnd[d.id]; save();
     toast(n ? `החזרה נמשכה: עוד ${n} משימות 🔁` : 'לא הצלחתי להמשיך את החזרה הזו');

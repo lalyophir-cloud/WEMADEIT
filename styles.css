@@ -282,3 +282,15 @@ textarea:focus, input:focus, select:focus { outline: none; border-color: var(--i
 .end-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .end-btns button { min-height: 40px; border: 0; border-radius: 999px; background: rgba(255,255,255,.8); padding: 0 16px; font-size: 14px; font-weight: 500; }
 .end-btns button.add { background: var(--ink); color: var(--bg); }
+
+/* הגינה */
+.card.garden { background: #F1F6E6; gap: 6px; padding: 14px 16px; }
+.garden-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.garden-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 4px; }
+.plant { border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 44px; }
+.plant svg { width: 100%; max-width: 58px; height: auto; transform-origin: 50% 90%; }
+.pname { font-size: 11px; line-height: 1.15; text-align: center; color: #3d3a34; }
+.pcount { font-size: 13px; font-weight: 600; }
+.plant.grew svg { animation: grow .9s ease-out; }
+@keyframes grow { 0% { transform: scale(.8); } 55% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .plant.grew svg { animation: none; } }
