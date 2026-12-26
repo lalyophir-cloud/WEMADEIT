@@ -2,7 +2,7 @@ import { AREAS, SCHEDULE, USERS } from './questions.js';
 
 // ---------- שמירה ----------
 const KEY = 'wemadeit-v1';
-const VERSION = '26.12 · בלי גלגל אחוזים';
+const VERSION = '26.12 · בלי תאריך סיום';
 const fresh = () => ({ user: null, answers: {}, qDone: false, goals: [], tasks: [], weeks: {}, planWeeks: null, seq: 1, frozen: [], blocks: [] });
 let S = load();
 if (!S.blocks) S.blocks = []; // בלוקים ביום (למשל "פסיכולוגית"): לא משימות ולא נספרים באחוזים
@@ -28,7 +28,7 @@ const pd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(
 const today = () => ds(new Date());
 const addDays = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return ds(d); };
 const weekOf = (s) => addDays(s, -pd(s).getDay());
-const END = '2026-12-31';
+const REPEAT_DAYS = 90; // ברירת מחדל לאורך של משימה חוזרת
 const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const DAY_LETTERS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -39,9 +39,7 @@ const weekRange = (w) => `${short(w)} - ${short(addDays(w, 6))}`;
 function planWeeks() {
   const out = [];
   const first = weekOf(today());
-  let last = weekOf(END);
-  if (last < addDays(first, 63)) last = addDays(first, 63); // לפחות 10 שבועות
-  for (let w = first; w <= last; w = addDays(w, 7)) out.push(w);
+  for (let i = 0; i < 12; i++) out.push(addDays(first, i * 7)); // 12 שבועות (כשלושה חודשים) מהשבוע הזה
   return out;
 }
 
@@ -82,15 +80,15 @@ function planPrompt() {
 אני ${u.name}, {עצמאית|עצמאי}. {פנה אליי בלשון נקבה|פנה אליי בלשון זכר}, בעברית פשוטה, חמה וקצרה.
 
 ## מה זה
-אני ו${u.partner} ({בן הזוג שלי, גם הוא עצמאי|בת הזוג שלי, גם היא עצמאית}) משתמשים באפליקציה אישית בשם WEMADEIT. המטרה שלה: להזיז קדימה בפועל את הדברים שקל לדחות, בכל תחומי החיים, מהיום (${fmtDay(today())}) ועד 31.12.2026. זה בערך ${weeks.length} שבועות.
+אני ו${u.partner} ({בן הזוג שלי, גם הוא עצמאי|בת הזוג שלי, גם היא עצמאית}) משתמשים באפליקציה אישית בשם WEMADEIT. המטרה שלה: להזיז קדימה בפועל את הדברים שקל לדחות, בכל תחומי החיים, מהיום (${fmtDay(today())}) ולתקופה של ${weeks.length} השבועות הקרובים.
 מילאתי שאלון על איפה אני {עומדת|עומד} בכל תחום. התשובות שלי מופיעות בסוף ההודעה.
 
 ## מה אני {צריכה|צריך} ממך
-תוכנית עבודה אישית ומדויקת: לכל תחום, מטרה אחת או שתיים עד סוף השנה, וכל מטרה מפורקת למשימות קטנות שמשובצות לשבועות. את התוכנית אדביק בחזרה באפליקציה, והיא תציג לי מה לעשות בכל שבוע.
+תוכנית עבודה אישית ומדויקת: לכל תחום, מטרה אחת או שתיים לתקופה הזו, וכל מטרה מפורקת למשימות קטנות שמשובצות לשבועות. את התוכנית אדביק בחזרה באפליקציה, והיא תציג לי מה לעשות בכל שבוע.
 
 ## איך עובדים: 4 שלבים, ובסוף כל שלב עוצרים ומחכים לתשובה שלי
 **שלב 1: תמונת מצב.** בכמה שורות לכל תחום: איפה אני {עומדת|עומד} היום ומה הכי תקוע, לפי התשובות שלי. ואחר כך עד 5 שאלות הבהרה, רק אם באמת חסר משהו. תחום שלא עניתי עליו, לדלג עליו.
-**שלב 2: מטרות.** להציע 1-2 מטרות לכל תחום. מטרה טובה היא ספציפית ואפשר לבדוק אם הגעתי אליה עד 31.12 (למשל "5 לקוחות חדשים" ולא "להשתפר בשיווק"). ליד כל מטרה, משפט קצר: למה היא חשובה לי.
+**שלב 2: מטרות.** להציע 1-2 מטרות לכל תחום. מטרה טובה היא ספציפית ואפשר לבדוק אם הגעתי אליה בסוף התקופה (למשל "5 לקוחות חדשים" ולא "להשתפר בשיווק"). ליד כל מטרה, משפט קצר: למה היא חשובה לי.
 **שלב 3: פירוק למשימות.** להציג את התוכנית שבוע אחרי שבוע, כרשימה רגילה שקל לקרוא (לא קוד). לשאול אותי אם זה מציאותי.
 **שלב 4: תוכנית סופית.** רק אחרי שאכתוב "{מאשרת|מאשר}", להוציא את התוכנית בפורמט שבסוף ההודעה. לא לפני.
 
@@ -104,7 +102,7 @@ function planPrompt() {
 ## כללים לתוכנית
 - **לא להעמיס.** לפי מה שכתבתי על הלו"ז שלי (כמה משימות ביום מרגיש לי נכון). שבוע 1 קל יותר, כדי להתחיל בהצלחה.
 - לפזר את התחומים לאורך השבועות, לא הכל באותו שבוע.
-- להשאיר את השבוע האחרון של דצמבר רגוע יחסית, לסיכום ולהשלמות.
+- להשאיר את השבוע האחרון בתוכנית רגוע יחסית, לסיכום ולהשלמות.
 - משימה שחוזרת כמה פעמים בשבוע (אימון, פוסט): לרשום אותה פעם אחת לכל שבוע, ולציין כמה פעמים.
 - **לא לקבוע ימים ושעות.** רק שבועות. את הימים אקבע בעצמי בהמשך.
 
@@ -287,7 +285,7 @@ function taskRow(x, opts = {}) {
 
 function nextStep() {
   if (!S.qDone) return { n: 1, title: 'למלא את השאלון', text: t('{עני|ענה} על כמה שאלות בכל תחום, כדי להבין איפה {את עומדת|אתה עומד} היום. אפשר לעצור באמצע ולהמשיך אחר כך, הכל נשמר.'), btn: t('{בואי|בוא} נתחיל'), v: 'quest' };
-  if (!S.goals.length && !S.tasks.length) return { n: 2, title: 'לבנות תוכנית עם Claude', text: t('האפליקציה הכינה הודעה עם כל התשובות שלך. {תשלחי|תשלח} אותה ל-Claude, תבנו ביחד תוכנית עד סוף השנה, ו{תדביקי|תדביק} אותה בחזרה כאן. אני {אסביר לך|אסביר לך} כל צעד.'), btn: 'לשלב הבא', v: 'plan' };
+  if (!S.goals.length && !S.tasks.length) return { n: 2, title: 'לבנות תוכנית עם Claude', text: t('האפליקציה הכינה הודעה עם כל התשובות שלך. {תשלחי|תשלח} אותה ל-Claude, תבנו ביחד תוכנית, ו{תדביקי|תדביק} אותה בחזרה כאן. אני {אסביר לך|אסביר לך} כל צעד.'), btn: 'לשלב הבא', v: 'plan' };
   return null;
 }
 
@@ -551,7 +549,7 @@ function viewBank() {
   </div>`;
   let body = '';
   if (!S.tasks.length) {
-    body = `<p class="empty">${t('כאן יופיע כל הפירוק: כל תחום, כל מטרה וכל המשימות עד סוף השנה. זה יתמלא אחרי ש{תבני|תבנה} את התוכנית עם Claude.')}</p>
+    body = `<p class="empty">${t('כאן יופיע כל הפירוק: כל תחום, כל מטרה וכל המשימות. זה יתמלא אחרי ש{תבני|תבנה} את התוכנית עם Claude.')}</p>
       ${S.qDone ? `<button class="pill dark" data-act="go" data-v="plan">לבנות תוכנית</button>` : `<button class="pill dark" data-act="go" data-v="quest">${t('{בואי|בוא} נתחיל מהשאלון')}</button>`}`;
   } else if (by === 'area') {
     body = shown.map((a) => {
@@ -581,7 +579,7 @@ function viewBank() {
   }
   return `
   <div class="sec-head"><h1 class="serif">בנק משימות</h1><span class="muted small">${S.tasks.length ? `${S.tasks.filter((x) => x.status === 'done').length}/${S.tasks.length} בוצעו` : ''}</span></div>
-  <p class="muted">כל מה שצריך לעשות עד סוף השנה, במקום אחד.</p>
+  <p class="muted">כל מה שצריך לעשות, במקום אחד.</p>
   <input id="bankq" class="search" type="search" placeholder="🔍 חיפוש משימה" value="${esc(bankView.q || '')}" data-in="bankq" aria-label="חיפוש משימה">
   <div id="bank-results">${searchHtml(bankView.q)}</div>
   <button class="pill light wide" data-act="newProject">📁 + פרויקט חדש</button>
@@ -792,7 +790,7 @@ function whenText(x) {
 const REPS = [['once', 'פעם אחת'], ['daily', 'כל יום'], ['days', 'בימים קבועים'], ['weekly', 'כמה פעמים בשבוע'], ['monthly', 'פעם בחודש']];
 
 function viewAdd() {
-  const f = ui.add || (ui.add = { title: V.title || '', area: AREAS[0].id, goal: V.g || '', rep: 'once', date: V.date || '', time: '', days: [], n: 3, start: V.w && V.w > today() ? V.w : today(), end: END, week: V.w || null });
+  const f = ui.add || (ui.add = { title: V.title || '', area: AREAS[0].id, goal: V.g || '', rep: 'once', date: V.date || '', time: '', days: [], n: 3, start: V.w && V.w > today() ? V.w : today(), end: addDays(V.w && V.w > today() ? V.w : today(), REPEAT_DAYS), week: V.w || null });
   return `${topBack('חזרה', V.back || 'home')}
   <h1 class="serif">משימה חדשה</h1>
   <button class="pill light wide" data-act="go" data-v="paste">📋 ${t('יש לי משימות מ-Claude? {הדביקי|הדבק} כאן')}</button>
@@ -821,7 +819,7 @@ function viewAdd() {
 function repeatDates(f) {
   if (f.rep === 'once') return [{ date: f.date || null, week: weekOf(f.date || f.week || today()) }];
   const out = [];
-  const start = f.start || today(), end = f.end || END;
+  const start = f.start || today(), end = f.end || addDays(start, REPEAT_DAYS);
   if (end < start) return out;
   if (f.rep === 'weekly') {
     for (let w = weekOf(start); w <= end && out.length < 400; w = addDays(w, 7)) {
@@ -872,12 +870,13 @@ function pasteTasks(p) {
     const g = x.goal ? S.goals.find((y) => y.title === x.goal || y.title.includes(x.goal) || String(x.goal).includes(y.title)) : null;
     const isDate = (d) => /^\d{4}-\d\d-\d\d$/.test(d || '');
     let dates = (Array.isArray(x.dates) ? x.dates : x.date ? [x.date] : []).filter(isDate);
-    // חזרה: "every" ימים, מ-"from" עד "until" (ברירת מחדל: מהיום עד סוף השנה)
+    // חזרה: "every" ימים, מ-"from" עד "until" (ברירת מחדל: מהיום, ל-REPEAT_DAYS ימים)
     const every = Math.max(0, parseInt(x.every, 10) || 0);
     let series, rep;
     if (every) {
       dates = [];
-      for (let d = isDate(x.from) ? x.from : today(); d <= (isDate(x.until) ? x.until : END) && dates.length < 400; d = addDays(d, every)) dates.push(d);
+      const from = isDate(x.from) ? x.from : today(), until = isDate(x.until) ? x.until : addDays(from, REPEAT_DAYS);
+      for (let d = from; d <= until && dates.length < 400; d = addDays(d, every)) dates.push(d);
       series = uid('r');
       rep = every === 1 ? 'כל יום' : every === 7 ? 'כל שבוע' : `כל ${every} ימים`;
     }
@@ -935,7 +934,7 @@ ${fence}json
   { "do": "step", "id": "t18", "title": "צעד קטן חדש" },
   { "do": "add", "title": "משימה חדשה", "area": "עבודה", "date": "${addDays(td, 2)}" },
   { "do": "add", "title": "כמה ימים", "area": "שיווק", "dates": ["${addDays(td, 1)}", "${addDays(td, 3)}"] },
-  { "do": "add", "title": "חוזרת", "area": "שיווק", "every": 2, "from": "${td}", "until": "2026-12-31", "steps": ["צעד 1"] }
+  { "do": "add", "title": "חוזרת", "area": "שיווק", "every": 2, "from": "${td}", "until": "${addDays(td, 30)}", "steps": ["צעד 1"] }
 ] }
 ${fence}
 
@@ -1094,7 +1093,7 @@ const ACT = {
     render(); window.scrollTo(0, 0);
   },
   planCancel: () => { ui.plan = null; render(); },
-  planOk: () => { importPlan(ui.plan); go('home'); toast(`התוכנית נכנסה! ${S.tasks.length} משימות עד סוף השנה 🎉`); },
+  planOk: () => { importPlan(ui.plan); go('home'); toast(`התוכנית נכנסה! ${S.tasks.length} משימות 🎉`); },
   pasteCheck: () => {
     try {
       const p = parseBlock(ui.paste);
@@ -1285,6 +1284,10 @@ const IN = {
   paste: (el) => { ui.paste = el.value; },
   add: (el) => {
     ui.add[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.dataset.f === 'start' && el.value && ui.add.end < el.value) {
+      ui.add.end = addDays(el.value, REPEAT_DAYS);
+      const ne = document.getElementById('nend'); if (ne) ne.value = ui.add.end;
+    }
     // בלי לרענן את המסך: רענון סוגר את בחירת התאריך באייפון באמצע
     if (el.type === 'date') { const c = document.getElementById('addcount'); if (c) c.innerHTML = countText(ui.add); }
     if (el.dataset.f === 'title') document.getElementById('dup').innerHTML = dupHtml(el.value);
